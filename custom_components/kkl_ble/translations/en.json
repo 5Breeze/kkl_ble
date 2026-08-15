@@ -1,0 +1,128 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select KKL BLE Device",
+        "description": "Choose a discovered KKL BLE device or choose manual input.",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "confirm": {
+        "title": "Configure KKL BLE Device",
+        "description": "Configure initial parameters for {name}.",
+        "data": {
+          "sn": "Device Serial Number (SN, e.g. KK0425CFC4B3, auto-detected if token provided)",
+          "pin": "PIN Code (e.g. KXF42C, Optional)",
+          "token": "WeChat Miniprogram Token / Bearer Token (Optional, auto-refreshed)",
+          "electric_price": "Electricity Price (per kWh)",
+          "power_limit": "Overload / Alarm Power Limit (W)",
+          "scan_interval": "Data Update Interval (seconds)"
+        }
+      },
+      "manual": {
+        "title": "Manually Add Device",
+        "description": "Enter the Bluetooth MAC address of the KKL device.",
+        "data": {
+          "mac": "Bluetooth MAC Address (e.g. 25:12:15:04:C4:B3)",
+          "device_type": "Device Type"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Invalid Bluetooth MAC address format."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "KKL BLE Options",
+        "data": {
+          "sn": "Device Serial Number (SN, e.g. KK0425CFC4B3)",
+          "pin": "PIN Code (e.g. KXF42C)",
+          "token": "WeChat Miniprogram Token / Bearer Token (Auto-refreshed)",
+          "scan_interval": "Data Update Interval (seconds)",
+          "electric_price": "Electricity Price (per kWh)",
+          "power_limit": "Overload / Alarm Power Limit (W)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "voltage": {
+        "name": "Voltage"
+      },
+      "current": {
+        "name": "Current"
+      },
+      "power": {
+        "name": "Power"
+      },
+      "power_factor": {
+        "name": "Power factor"
+      },
+      "energy": {
+        "name": "Energy"
+      },
+      "cost": {
+        "name": "Cost"
+      },
+      "duration": {
+        "name": "Duration"
+      },
+      "co2_emission": {
+        "name": "Carbon emission"
+      },
+      "rssi": {
+        "name": "Signal strength"
+      }
+    },
+    "switch": {
+      "outlet": {
+        "name": "Socket"
+      }
+    },
+    "button": {
+      "sync_data": {
+        "name": "Sync data"
+      },
+      "clear_energy": {
+        "name": "Clear energy"
+      },
+      "clear_time": {
+        "name": "Clear time"
+      },
+      "clear_cost": {
+        "name": "Clear cost"
+      },
+      "clear_all": {
+        "name": "Clear all"
+      }
+    },
+    "number": {
+      "electric_price": {
+        "name": "Electricity price"
+      },
+      "power_limit": {
+        "name": "Power limit"
+      },
+      "inching_time": {
+        "name": "Inching duration"
+      }
+    },
+    "select": {
+      "power_on_status": {
+        "name": "Power-on default state",
+        "state": {
+          "off": "Always Off",
+          "on": "Always On",
+          "restore": "Restore Previous State"
+        }
+      }
+    }
+  }
+}

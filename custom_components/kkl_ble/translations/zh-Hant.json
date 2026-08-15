@@ -1,0 +1,128 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "選擇 KKL 藍牙設備",
+        "description": "選擇已掃描到的 KKL 設備或選擇手動輸入。",
+        "data": {
+          "mac": "設備"
+        }
+      },
+      "confirm": {
+        "title": "設定 KKL 藍牙設備",
+        "description": "為 {name} 設定初始參數。",
+        "data": {
+          "sn": "設備序號 (SN，例如 KK0425CFC4B3，選填，有填 Token 會自動識別)",
+          "pin": "PIN 碼 (例如 KXF42C，選填)",
+          "token": "微信小程式 Token / Bearer 憑證（選填，填入後自動續期與雲端輔助）",
+          "electric_price": "電費單價（元/度）",
+          "power_limit": "過載/告警功率限制 (W)",
+          "scan_interval": "數據輪詢間隔（秒）"
+        }
+      },
+      "manual": {
+        "title": "手動新增設備",
+        "description": "請輸入 KKL 設備的藍牙 MAC 地址。",
+        "data": {
+          "mac": "藍牙 MAC 地址 (例如 25:12:15:04:C4:B3)",
+          "device_type": "設備類型"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "無效的藍牙 MAC 地址格式。"
+    },
+    "abort": {
+      "already_configured": "此設備已完成配置。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "KKL BLE 參數設定",
+        "data": {
+          "sn": "設備序號 (SN，例如 KK0425CFC4B3)",
+          "pin": "PIN 碼 (例如 KXF42C)",
+          "token": "微信小程式 Token / Bearer 憑證（填入後自動長期續期）",
+          "scan_interval": "數據輪詢間隔（秒）",
+          "electric_price": "電費單價（元/度）",
+          "power_limit": "過載/告警功率限制 (W)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "voltage": {
+        "name": "即時電壓"
+      },
+      "current": {
+        "name": "即時電流"
+      },
+      "power": {
+        "name": "即時功率"
+      },
+      "power_factor": {
+        "name": "功率因數"
+      },
+      "energy": {
+        "name": "累計電量"
+      },
+      "cost": {
+        "name": "累計金額"
+      },
+      "duration": {
+        "name": "累計時長"
+      },
+      "co2_emission": {
+        "name": "碳排放量"
+      },
+      "rssi": {
+        "name": "訊號強度"
+      }
+    },
+    "switch": {
+      "outlet": {
+        "name": "插座開關"
+      }
+    },
+    "button": {
+      "sync_data": {
+        "name": "更新數據"
+      },
+      "clear_energy": {
+        "name": "電量清零"
+      },
+      "clear_time": {
+        "name": "時間清零"
+      },
+      "clear_cost": {
+        "name": "金額清零"
+      },
+      "clear_all": {
+        "name": "全部清零"
+      }
+    },
+    "number": {
+      "electric_price": {
+        "name": "電費單價"
+      },
+      "power_limit": {
+        "name": "告警功率"
+      },
+      "inching_time": {
+        "name": "點動定時時間"
+      }
+    },
+    "select": {
+      "power_on_status": {
+        "name": "通電預設狀態",
+        "state": {
+          "off": "始終關閉",
+          "on": "始終開啟",
+          "restore": "記憶斷電前狀態"
+        }
+      }
+    }
+  }
+}
