@@ -97,6 +97,8 @@ SOCKET_SENSOR_DESCRIPTIONS: tuple[KKLSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda dev: getattr(dev, "data", None).duration if isinstance(dev, KKLBLEMeterSocket) else None,
     ),

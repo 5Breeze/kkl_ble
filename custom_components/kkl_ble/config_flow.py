@@ -83,12 +83,10 @@ class KKLConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
+                vol.Optional(CONF_TOKEN, default=""): str,
+                vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.Coerce(int),
                 vol.Optional(CONF_SN, default=""): str,
                 vol.Optional(CONF_PIN, default=""): str,
-                vol.Optional(CONF_TOKEN, default=""): str,
-                vol.Optional(CONF_ELECTRIC_PRICE, default=DEFAULT_ELECTRIC_PRICE): vol.Coerce(float),
-                vol.Optional(CONF_POWER_LIMIT, default=DEFAULT_POWER_LIMIT): vol.Coerce(int),
-                vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.Coerce(int),
             }
         )
         return self.async_show_form(
@@ -105,7 +103,7 @@ class KKLConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Scan for nearby KKL BLE devices
         current_addresses = self._async_current_ids()
-        for discovery_info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
+        for discovery_info in bluetooth.async_discovered_service_info(self.hass, connectable=False):
             local_name = discovery_info.advertisement.local_name or ""
             mac = parse_mac_from_local_name(local_name) or discovery_info.address
             mac = mac.upper()
@@ -218,12 +216,10 @@ class KKLOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(CONF_SN, default=current_sn): str,
-                    vol.Optional(CONF_PIN, default=current_pin): str,
                     vol.Optional(CONF_TOKEN, default=current_token): str,
                     vol.Optional(CONF_SCAN_INTERVAL, default=current_interval): vol.Coerce(int),
-                    vol.Optional(CONF_ELECTRIC_PRICE, default=current_price): vol.Coerce(float),
-                    vol.Optional(CONF_POWER_LIMIT, default=current_limit): vol.Coerce(int),
+                    vol.Optional(CONF_SN, default=current_sn): str,
+                    vol.Optional(CONF_PIN, default=current_pin): str,
                 }
             ),
         )

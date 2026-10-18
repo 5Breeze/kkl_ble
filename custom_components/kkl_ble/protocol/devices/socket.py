@@ -70,6 +70,11 @@ class KKLBLEMeterSocket(KKLDeviceBase):
     def parse_payload(self, payload: bytes) -> None:
         """Parse received socket telemetry and update data model."""
         parsed = parse_socket_data_payload(payload, default_price=self.electric_price)
+        if self.data and getattr(self.data, "energy", 0.0) > 0:
+            if parsed.energy < self.data.energy and parsed.energy == 0.0:
+                parsed.energy = self.data.energy
+                parsed.cost = round(parsed.energy * parsed.unit_price, 2)
+                parsed.co2_emission = round(parsed.energy * 0.785, 3)
         self.data = parsed
 
     def build_poll_command(self) -> bytes:

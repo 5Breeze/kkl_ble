@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from ..const import PowerOnState, SocketClearType
+from .crc import parse_mac_from_local_name
 from .framing import create_long_frame
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class SocketData:
     duration: int = 0  # Seconds
     co2_emission: float = 0.0  # kg CO2
     power_limit: int = 2500  # W
+    valid_power: int = 15  # W (minimum active power threshold to accumulate time/energy)
     unit_price: float = 0.6  # Currency / kWh
     inching_switch: bool = False
     inching_time: int = 0  # Seconds
@@ -161,38 +163,39 @@ def parse_socket_data_payload(
             # [6] or [1]: Relay state (0x01 = ON, 0x1D = ON)
             data.is_on = bool(unmasked[6] == 1 or unmasked[1] in (0x1D, 0x01))
 
-            # [2..5]: Active Power (4 bytes big-endian, in 0.1 W)
-            raw_p = (unmasked[2] << 24) | (unmasked[3] << 16) | (unmasked[4] << 8) | unmasked[5]
-            data.power = round(raw_p / 10.0, 1)
-
-            # [7..10]: Cumulative Duration (4 bytes big-endian, in minutes)
+            # [7..10]: Cumulative Duration (use_time, 4 bytes big-endian, in minutes)
             raw_time_mins = (unmasked[7] << 24) | (unmasked[8] << 16) | (unmasked[9] << 8) | unmasked[10]
             data.duration = raw_time_mins * 60
 
-            # [11..14]: Voltage (4 bytes big-endian, in 0.1 V)
-            raw_v = (unmasked[11] << 24) | (unmasked[12] << 16) | (unmasked[13] << 8) | unmasked[14]
+            # [11..12]: Active Power (power, 2 bytes big-endian, in 0.1 W)
+            raw_p = (unmasked[11] << 8) | unmasked[12]
+            data.power = round(raw_p / 10.0, 1)
+
+            # [13..14]: Voltage (voltage, 2 bytes big-endian, in 0.1 V)
+            raw_v = (unmasked[13] << 8) | unmasked[14]
             data.voltage = round(raw_v / 10.0, 1)
 
-            # [15..17]: Energy (in 0.001 kWh)
-            raw_e = (unmasked[15] << 16) | (unmasked[16] << 8) | unmasked[17]
-            data.energy = round(raw_e / 1000.0, 3)
+            # [15..16]: Current (current, 2 bytes big-endian, in mA)
+            raw_i = (unmasked[15] << 8) | unmasked[16]
+            data.current = round(raw_i / 1000.0, 3)
+
+            # [17]: Power Factor (power_factor, 1 byte, in 0.01 / percentage)
+            data.power_factor = round(unmasked[17] / 100.0, 2)
 
             # [18..19]: Overload Power Limit (W)
             if length > 19:
                 data.power_limit = (unmasked[18] << 8) | unmasked[19]
 
-            # [20..23]: Unit Price (in cents)
+            # [20..23]: Unit Price (in cents / 0.01)
             if length > 23:
-                raw_price = (unmasked[21] << 16) | (unmasked[22] << 8) | unmasked[23]
+                raw_price = (unmasked[20] << 24) | (unmasked[21] << 16) | (unmasked[22] << 8) | unmasked[23]
                 if raw_price > 0:
                     data.unit_price = round(raw_price / 100.0, 2)
 
-            if data.voltage > 0 and data.power > 0:
-                data.current = round(data.power / data.voltage, 3)
-                data.power_factor = 1.0
-            else:
-                data.current = 0.0
-                data.power_factor = 0.0
+            # [24..27]: Cumulative Energy (use_value, 4 bytes big-endian, in 0.001 kWh / Wh)
+            if length >= 28:
+                raw_e = (unmasked[24] << 24) | (unmasked[25] << 16) | (unmasked[26] << 8) | unmasked[27]
+                data.energy = round(raw_e / 1000.0, 3)
 
             data.cost = round(data.energy * data.unit_price, 2)
             data.co2_emission = round(data.energy * 0.785, 3)

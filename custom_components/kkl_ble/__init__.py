@@ -118,7 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         bluetooth.async_register_callback(
             hass,
             coordinator.handle_bluetooth_advertisement,
-            bluetooth.BluetoothCallbackMatcher(address=device.mac, connectable=True),
+            bluetooth.BluetoothCallbackMatcher(address=device.mac),
             bluetooth.BluetoothScanningMode.ACTIVE,
         )
     )
@@ -186,5 +186,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         coordinator: KKLDataUpdateCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coordinator.async_disconnect()
+        try:
+            from bleak_retry_connector import close_stale_connections_by_address
+            await close_stale_connections_by_address(coordinator.mac)
+        except Exception:
+            pass
 
     return unload_ok
