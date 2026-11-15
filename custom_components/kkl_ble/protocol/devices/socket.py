@@ -15,6 +15,7 @@ from ..commands import (
     SocketData,
     build_clear_zero_cmd,
     build_get_socket_data_cmd,
+    build_get_socket_data_cmd_v5,
     build_set_cfg_meter_cmd,
     build_set_inching_cmd,
     build_set_onoff_cmd,
@@ -56,16 +57,10 @@ class KKLBLEMeterSocket(KKLDeviceBase):
             power_limit=power_limit,
         )
 
-        clean_mac = self.mac.upper()
-        if clean_mac.startswith("24:10") or clean_mac.endswith("04:A5") or "04A5" in (self.sn or ""):
-            self.model = "YM-S1-BE"
-            self.firmware_version = "V5"
-        elif clean_mac.startswith("25:12") or clean_mac.endswith("C4:B3") or "C4B3" in (self.sn or ""):
-            self.model = "YM-S1-BES"
-            self.firmware_version = "V4"
-        else:
-            self.model = "YM-S1"
-            self.firmware_version = "V4"
+        # Initial model and version (auto-detected dynamically from received telemetry)
+        self.model = "KKL-SOCKET"
+        self.firmware_version = "unknown"
+        self._active_poll_cmd: bytes | None = None
 
     def parse_payload(self, payload: bytes) -> None:
         """Parse received socket telemetry and update data model."""
@@ -77,8 +72,28 @@ class KKLBLEMeterSocket(KKLDeviceBase):
                 parsed.co2_emission = round(parsed.energy * 0.785, 3)
         self.data = parsed
 
+        # Dynamic model & firmware version identification based entirely on payload signature
+        if len(payload) == 18 or payload.startswith(b"\xca\xc4"):
+            self.model = "YM-S1-BE"
+            self.firmware_version = "V5"
+        elif len(payload) >= 28:
+            self.model = "YM-S1-BES"
+            if len(payload) >= 32 and payload[2] != 0:
+                mask = payload[2]
+                unmasked = bytes([b ^ mask for b in payload])
+                if len(unmasked) > 30 and unmasked[30] in (4, 5):
+                    self.firmware_version = f"V{unmasked[30]}"
+            if self.firmware_version == "unknown":
+                self.firmware_version = "V4"
+
     def build_poll_command(self) -> bytes:
         """Build command frame to query real-time socket data (sync_socket_data)."""
+        if self._active_poll_cmd is not None:
+            return self._active_poll_cmd
+        if self.model == "YM-S1-BE" or (self.firmware_version == "V5" and not self.model.endswith("BES")):
+            return bytes([0xb1, 0xb0, 0xb1])
+        if self.firmware_version == "V5":
+            return build_get_socket_data_cmd_v5(self.mac, mode=self.mode)
         return build_get_socket_data_cmd(self.mac, mode=self.mode)
 
     def build_set_onoff_command(self, is_on: bool) -> bytes:

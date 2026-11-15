@@ -175,24 +175,11 @@ class KKLConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         config_entry: config_entries.ConfigEntry,
     ) -> config_entries.OptionsFlow:
         """Create options flow handler."""
-        return KKLOptionsFlowHandler(config_entry)
+        return KKLOptionsFlowHandler()
 
 
 class KKLOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options flow for KKL BLE."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry | None = None) -> None:
-        """Initialize options flow."""
-        if config_entry is not None:
-            self._config_entry = config_entry
-
-    @property
-    def _entry(self) -> config_entries.ConfigEntry | None:
-        """Get config entry safely across different HA versions."""
-        entry = getattr(self, "config_entry", None)
-        if entry is None:
-            entry = getattr(self, "_config_entry", None)
-        return entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -201,7 +188,7 @@ class KKLOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        entry = self._entry
+        entry = self.config_entry
         options = dict(entry.options) if entry and getattr(entry, "options", None) else {}
         data = dict(entry.data) if entry and getattr(entry, "data", None) else {}
 

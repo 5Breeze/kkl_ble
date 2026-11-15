@@ -111,6 +111,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         device=device,
         token=token,
         scan_interval_sec=scan_interval,
+        config_entry=entry,
     )
 
     # Register Bluetooth advertisement callback

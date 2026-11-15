@@ -40,13 +40,17 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
         device: KKLDeviceBase,
         token: str | None = None,
         scan_interval_sec: int = DEFAULT_SCAN_INTERVAL,
+        config_entry: Any | None = None,
     ) -> None:
         """Initialize KKL BLE coordinator."""
         self.device = device
         self.mac = device.mac
+        self.config_entry = config_entry
         self._client: BleakClient | None = None
         self._lock = asyncio.Lock()
+        self._connect_lock = asyncio.Lock()
         self._connected = False
+        self._is_connecting: bool = False
         self._cached_working_frame: bytes | None = None
         self._response_future: asyncio.Future[bytes] | None = None
         self._failed_poll_count: int = 0
@@ -54,6 +58,8 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
         self._has_fresh_advertisement: bool = False
         self._synced_registry_meta: tuple[str, str, str | None] | None = None
         self.cloud_client: KKLCloudClient | None = KKLCloudClient(token) if token else None
+        self._rx_char_uuid: str = ISSC_CHAR_RX_UUID
+        self._tx_char_uuid: str = ISSC_CHAR_TX_UUID
 
         # Register device update listener to notify HA entities
         self.device.register_callback(self._on_device_updated)
@@ -86,7 +92,15 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
         try:
             from homeassistant.helpers import device_registry as dr
             dev_reg = dr.async_get(self.hass)
-            device_entry = dev_reg.async_get_device(identifiers={(DOMAIN, self.mac)})
+            device_entry = None
+            entry_id = getattr(self.config_entry, "entry_id", None) if self.config_entry else None
+            if entry_id and hasattr(dev_reg, "async_get_device_by_identifier"):
+                try:
+                    device_entry = dev_reg.async_get_device_by_identifier((DOMAIN, self.mac), entry_id)
+                except Exception:
+                    device_entry = None
+            if not device_entry:
+                device_entry = dev_reg.async_get_device(identifiers={(DOMAIN, self.mac)})
             if device_entry:
                 dev_reg.async_update_device(
                     device_entry.id,
@@ -97,6 +111,49 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 self._synced_registry_meta = current_meta
         except Exception as err:
             _LOGGER.debug("Could not sync device registry for %s: %s", self.mac, err)
+
+    def _discover_and_resolve_characteristics(self) -> tuple[str, str]:
+        """Inspect GATT services to resolve RX (notify) and TX (write) characteristics."""
+        rx_uuid = ISSC_CHAR_RX_UUID
+        tx_uuid = ISSC_CHAR_TX_UUID
+
+        if not self._client or not self._client.services:
+            return rx_uuid, tx_uuid
+
+        _LOGGER.info("Connected to %s. Discovered GATT Services:", self.mac)
+        matched_service = None
+        for service in self._client.services:
+            _LOGGER.info("  [Service] %s", service.uuid)
+            for c in service.characteristics:
+                _LOGGER.info(
+                    "    [Char] %s (properties: %s, handle: %s)",
+                    c.uuid,
+                    c.properties,
+                    c.handle,
+                )
+            if "49535343" in service.uuid.lower():
+                matched_service = service
+
+        if matched_service:
+            chars = list(matched_service.characteristics)
+            notify_chars = [c for c in chars if "notify" in c.properties or "indicate" in c.properties]
+            write_chars = [c for c in chars if "write" in c.properties or "write-without-response" in c.properties]
+            if notify_chars:
+                rx_uuid = notify_chars[0].uuid
+            if write_chars:
+                # Prefer characteristic with write property if available
+                write_preferred = [c for c in write_chars if "write" in c.properties]
+                tx_uuid = write_preferred[0].uuid if write_preferred else write_chars[0].uuid
+
+        self._rx_char_uuid = rx_uuid
+        self._tx_char_uuid = tx_uuid
+        _LOGGER.debug(
+            "Resolved GATT endpoints for %s: RX=%s, TX=%s",
+            self.mac,
+            rx_uuid,
+            tx_uuid,
+        )
+        return rx_uuid, tx_uuid
 
     @callback
     def handle_bluetooth_advertisement(
@@ -115,7 +172,7 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 service_info.advertisement.local_name,
             )
         # Proactively trigger reconnect when fresh advertisement is heard after a disconnect
-        if not self._connected and service_info.device:
+        if not self._connected and not self._is_connecting and service_info.device:
             self._ble_device = service_info.device
             self._has_fresh_advertisement = True
             self.hass.async_create_task(self.async_request_refresh())
@@ -159,67 +216,16 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
 
     async def async_connect(self) -> bool:
         """Establish BLE connection and enable notifications."""
-        if self._connected and self._client and self._client.is_connected:
-            return True
+        async with self._connect_lock:
+            if self._connected and self._client and self._client.is_connected:
+                return True
 
-        ble_device = self._get_ble_device()
-        if not ble_device:
-            return False
+            ble_device = self._get_ble_device()
+            if not ble_device:
+                return False
 
-        # Clean up any stale client instance before connecting
-        if self._client is not None:
-            try:
-                if self._client.is_connected:
-                    await self._client.disconnect()
-            except Exception:
-                pass
-            self._client = None
-
-        try:
-            _LOGGER.debug("Connecting to KKL BLE device %s...", self.mac)
-            try:
-                from bleak_retry_connector import (
-                    close_stale_connections_by_address,
-                    establish_connection,
-                    BleakClientWithServiceCache,
-                )
-                await close_stale_connections_by_address(self.mac)
-                self._client = await establish_connection(
-                    BleakClientWithServiceCache,
-                    ble_device,
-                    self.device.name,
-                    disconnected_callback=self._on_disconnected,
-                    max_attempts=3,
-                    use_services_cache=True,
-                )
-            except ImportError:
-                self._client = BleakClient(
-                    ble_device,
-                    disconnected_callback=self._on_disconnected,
-                    timeout=DEFAULT_TIMEOUT,
-                )
-                await self._client.connect()
-
-            # Subscribe to RX Notification Characteristic
-            await self._client.start_notify(
-                ISSC_CHAR_RX_UUID, self._on_notification_received
-            )
-            # Brief delay after subscription before sending commands (matches miniprogram J(200))
-            await asyncio.sleep(0.3)
-            self._connected = True
-            self.device.available = True
-            self._failed_poll_count = 0
-            _LOGGER.debug("Connected and subscribed to %s", self.mac)
-            return True
-
-        except (BleakError, asyncio.TimeoutError, Exception) as err:
-            _LOGGER.warning("Failed to connect to %s: %s", self.mac, err)
-            try:
-                from bleak_retry_connector import close_stale_connections_by_address
-                await close_stale_connections_by_address(self.mac)
-            except Exception:
-                pass
-
+            self._is_connecting = True
+            # Clean up any stale client instance before connecting
             if self._client is not None:
                 try:
                     if self._client.is_connected:
@@ -227,10 +233,67 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 except Exception:
                     pass
                 self._client = None
-            self._ble_device = None
-            self._connected = False
-            self._has_fresh_advertisement = False
-            return False
+
+            try:
+                _LOGGER.debug("Connecting to KKL BLE device %s...", self.mac)
+                try:
+                    from bleak_retry_connector import (
+                        close_stale_connections_by_address,
+                        establish_connection,
+                        BleakClientWithServiceCache,
+                    )
+                    await close_stale_connections_by_address(self.mac)
+                    self._client = await establish_connection(
+                        BleakClientWithServiceCache,
+                        ble_device,
+                        self.device.name,
+                        disconnected_callback=self._on_disconnected,
+                        max_attempts=3,
+                        use_services_cache=False,
+                    )
+                except ImportError:
+                    self._client = BleakClient(
+                        ble_device,
+                        disconnected_callback=self._on_disconnected,
+                        timeout=DEFAULT_TIMEOUT,
+                    )
+                    await self._client.connect()
+
+                # Discover and resolve GATT endpoints
+                rx_uuid, tx_uuid = self._discover_and_resolve_characteristics()
+
+                # Subscribe to RX Notification Characteristic
+                await self._client.start_notify(
+                    rx_uuid, self._on_notification_received
+                )
+                # Brief delay after subscription before sending commands (matches miniprogram J(200))
+                await asyncio.sleep(0.5)
+                self._connected = True
+                self._failed_poll_count = 0
+                _LOGGER.debug("Connected and subscribed to %s (RX: %s, TX: %s)", self.mac, rx_uuid, tx_uuid)
+                return True
+
+            except (BleakError, asyncio.TimeoutError, Exception) as err:
+                _LOGGER.warning("Failed to connect to %s: %s", self.mac, err)
+                try:
+                    from bleak_retry_connector import close_stale_connections_by_address
+                    await close_stale_connections_by_address(self.mac)
+                except Exception:
+                    pass
+
+                if self._client is not None:
+                    try:
+                        if self._client.is_connected:
+                            await self._client.disconnect()
+                    except Exception:
+                        pass
+                    self._client = None
+                self._ble_device = None
+                self._connected = False
+                self._has_fresh_advertisement = False
+                return False
+            finally:
+                self._is_connecting = False
 
     @callback
     def _on_disconnected(self, client: BleakClient) -> None:
@@ -300,25 +363,63 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 self._response_future = loop.create_future()
                 self.device.reassembler.reset()
 
+            # Determine characteristic and write mode
+            tx_uuid = self._tx_char_uuid
+            char = self._client.services.get_characteristic(tx_uuid) if self._client and self._client.services else None
+            props = char.properties if char else []
+            can_write = "write" in props
+            can_write_nr = "write-without-response" in props
+            if can_write and can_write_nr:
+                prefer_response = True
+            elif can_write:
+                prefer_response = True
+            else:
+                prefer_response = False
+
             try:
                 _LOGGER.info(
-                    "Sending command frame to %s (len=%d, %d chunks): %s",
+                    "Sending command frame to %s via %s (len=%d, %d chunks, response=%s): %s",
                     self.mac,
+                    tx_uuid,
                     len(frame),
                     len(chunks),
+                    prefer_response,
                     frame.hex(),
                 )
                 for idx, chunk in enumerate(chunks):
                     _LOGGER.debug(
-                        "Writing chunk %d/%d to %s: %s",
+                        "Writing chunk %d/%d to %s (response=%s): %s",
                         idx + 1,
                         len(chunks),
                         self.mac,
+                        prefer_response,
                         chunk.hex(),
                     )
-                    await self._client.write_gatt_char(
-                        ISSC_CHAR_TX_UUID, chunk, response=False
-                    )
+                    try:
+                        await self._client.write_gatt_char(
+                            tx_uuid, chunk, response=prefer_response
+                        )
+                    except (BleakError, Exception) as b_err:
+                        if prefer_response:
+                            _LOGGER.debug(
+                                "Write with response failed for %s (%s), retrying chunk with response=False",
+                                self.mac,
+                                b_err,
+                            )
+                            try:
+                                await self._client.write_gatt_char(
+                                    tx_uuid, chunk, response=False
+                                )
+                            except (BleakError, Exception) as b_err2:
+                                _LOGGER.warning(
+                                    "Both write modes failed for %s: resp=True: %s, resp=False: %s",
+                                    self.mac,
+                                    b_err,
+                                    b_err2,
+                                )
+                                raise
+                        else:
+                            raise
                     if len(chunks) > 1:
                         await asyncio.sleep(0.1)
 
@@ -360,37 +461,56 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                         self.device.sn = str(dev_meta["sn"])
                     if dev_meta.get("version") or dev_meta.get("soft_ver"):
                         self.device.firmware_version = str(dev_meta.get("version") or dev_meta.get("soft_ver"))
-                    if dev_meta.get("device_model") or dev_meta.get("model"):
-                        self.device.model = str(dev_meta.get("device_model") or dev_meta.get("model"))
+                    model_name = (
+                        dev_meta.get("device_model")
+                        or dev_meta.get("model")
+                        or dev_meta.get("dev_type")
+                        or dev_meta.get("devType")
+                        or dev_meta.get("type")
+                    )
+                    if model_name:
+                        self.device.model = str(model_name)
                     self._async_sync_device_registry()
                 if self.device.sn and self.device.sn.startswith("KK"):
                     dynamic_bytecode = await self.cloud_client.async_fetch_sync_bytecode(session, self.device.sn)
             except Exception as err:
                 _LOGGER.debug("Cloud sync check failed for %s: %s", self.mac, err)
 
-        # 2. Build candidate frames: prioritized by cached working frame, device model / MAC
+        # 2. Build candidate frames: prioritize cached working frame, followed by probe presets
         candidate_frames: list[bytes] = []
         if self._cached_working_frame:
             candidate_frames.append(self._cached_working_frame)
 
-        from .protocol.commands import create_long_frame
-
-        f_v4 = create_long_frame(self.mac, bytes([0xd3, 0xdb, 0xd3]), mode=1)
-        f_v5 = bytes([0xb1, 0xb0, 0xb1])
-        f_v5_alt = bytes([0xb8, 0xb0, 0xb8])
-        f_v4_mode3 = create_long_frame(self.mac, bytes([0xd3, 0xdb, 0xd3]), mode=3)
-
-        # Distinct device preset selection:
-        clean_mac = self.mac.upper()
-        is_v5 = bool(
-            clean_mac.startswith("24:10")
-            or clean_mac.endswith("04:A5")
-            or "04A5" in (self.device.sn or "")
-            or "04A5" in self.device.name
+        from .protocol.commands import (
+            build_get_socket_data_cmd,
+            create_long_frame,
         )
 
-        ordered_presets = [f_v5, f_v5_alt, f_v4, f_v4_mode3] if is_v5 else [f_v4, f_v4_mode3, f_v5, f_v5_alt]
-        for f in ordered_presets:
+        # Standard probe presets covering all known KKL metering socket protocols:
+        # 1. Mode 1 (XOR) V5 frame (YM-S1-BES V5, e.g. [0xab, 0xa3, 0xab])
+        f_mode1_v5 = create_long_frame(self.mac, bytes([0xab, 0xa3, 0xab]), mode=1)
+        # 2. Mode 1 (XOR) V4 frame (YM-S1-BES V4, e.g. [0xd3, 0xdb, 0xd3])
+        f_mode1_v4 = create_long_frame(self.mac, bytes([0xd3, 0xdb, 0xd3]), mode=1)
+        # 3. Raw short frames (YM-S1-BE V5)
+        f_raw_v5 = bytes([0xb1, 0xb0, 0xb1])
+        f_raw_v5_alt = bytes([0xb8, 0xb0, 0xb8])
+        # 4. Standard Opcode 0x01 candidate
+        f_cmd1_mode1 = create_long_frame(self.mac, bytes([0x01]), mode=1)
+        # 5. Alternate modes
+        f_mode1_v4_mode0 = create_long_frame(self.mac, bytes([0xd3, 0xdb, 0xd3]), mode=0)
+        f_mode1_v4_mode3 = create_long_frame(self.mac, bytes([0xd3, 0xdb, 0xd3]), mode=3)
+
+        probe_candidates = [
+            f_mode1_v5,
+            f_mode1_v4,
+            f_raw_v5,
+            f_raw_v5_alt,
+            f_cmd1_mode1,
+            f_mode1_v4_mode0,
+            f_mode1_v4_mode3,
+        ]
+
+        for f in probe_candidates:
             if f not in candidate_frames:
                 candidate_frames.append(f)
 
@@ -406,7 +526,7 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
 
         if not await self.async_connect():
             self._failed_poll_count += 1
-            if self._failed_poll_count < max_misses:
+            if self._cached_working_frame is not None and self._failed_poll_count < max_misses:
                 _LOGGER.debug(
                     "Transient BLE connection miss for %s (%d/%d), retaining active state",
                     self.mac,
@@ -422,12 +542,14 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
 
         response = None
         for frame in candidate_frames:
-            timeout = 2.5 if frame == self._cached_working_frame else 3.0
+            timeout = 3.5 if frame == self._cached_working_frame else 3.0
             response = await self.async_send_command(frame, wait_response=True, timeout=timeout)
             if response is not None:
                 self._cached_working_frame = frame
+                if hasattr(self.device, "_active_poll_cmd"):
+                    self.device._active_poll_cmd = frame
                 _LOGGER.info(
-                    "Successfully received live BLE response for %s with frame %s",
+                    "Successfully received live BLE response for %s with frame %s (protocol locked)",
                     self.mac,
                     frame.hex(),
                 )
@@ -438,17 +560,19 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
             self.device.available = True
             self._failed_poll_count = 0
 
-            # Auto-detect firmware version and model from protocol response
+            # Auto-detect firmware version and model dynamically from protocol response signature
             if len(response) == 18 or response.startswith(b"\xca\xc4"):
-                if self.device.firmware_version in ("1.0.0", "unknown"):
-                    self.device.firmware_version = "V5"
-                if self.device.model.startswith("KKL-"):
-                    self.device.model = "YM-S1-BE"
-            elif len(response) >= 24 or self._cached_working_frame == f_v4:
-                if self.device.firmware_version in ("1.0.0", "unknown"):
-                    self.device.firmware_version = "V4"
-                if self.device.model.startswith("KKL-"):
-                    self.device.model = "YM-S1-BES"
+                self.device.firmware_version = "V5"
+                self.device.model = "YM-S1-BE"
+            elif len(response) >= 28:
+                self.device.model = "YM-S1-BES"
+                if len(response) >= 32 and response[2] != 0:
+                    mask = response[2]
+                    unmasked_b = bytes([b ^ mask for b in response])
+                    if len(unmasked_b) > 30 and unmasked_b[30] in (4, 5):
+                        self.device.firmware_version = f"V{unmasked_b[30]}"
+                if not self.device.firmware_version or self.device.firmware_version == "unknown":
+                    self.device.firmware_version = "V5" if self._cached_working_frame == f_mode1_v5 else "V4"
 
             self._async_sync_device_registry()
 
@@ -465,38 +589,40 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
             
             return self.device
 
-        # If connected but no response was received, disconnect to allow fresh reconnection on next cycle
-        await self.async_disconnect()
-
-        # Handle transient polling failures gracefully
+        # Handle transient polling failures (dropped packets) gracefully without disconnecting
         self._failed_poll_count += 1
-        if self._failed_poll_count < max_misses and self.device.data.voltage > 0:
+        if self._cached_working_frame is not None and self._failed_poll_count < max_misses:
             _LOGGER.debug(
-                "Transient BLE poll miss for %s (%d/%d), retaining active state",
+                "Transient BLE poll miss for %s (%d/%d), retaining active state (connection kept alive)",
                 self.mac,
                 self._failed_poll_count,
                 max_misses,
             )
             return self.device
 
-        # If BLE communication failed 6 times consecutively, mark entity as unavailable
+        # If BLE communication failed consecutively beyond tolerance, disconnect to clear proxy state
+        await self.async_disconnect()
         self.device.available = False
         raise UpdateFailed(f"KKL BLE device {self.mac} did not respond to Bluetooth query ({self._failed_poll_count} consecutive misses)")
 
     async def async_disconnect(self) -> None:
         """Disconnect BLE client."""
         async with self._lock:
-            if self._client:
-                try:
-                    if self._client.is_connected:
-                        await self._client.stop_notify(ISSC_CHAR_RX_UUID)
-                        await self._client.disconnect()
-                except Exception as err:
-                    _LOGGER.debug("Error while disconnecting %s: %s", self.mac, err)
-                finally:
-                    self._client = None
-                    self._connected = False
-                    self._ble_device = None
+            async with self._connect_lock:
+                if self._client:
+                    try:
+                        if self._client.is_connected:
+                            try:
+                                await self._client.stop_notify(self._rx_char_uuid)
+                            except Exception:
+                                pass
+                            await self._client.disconnect()
+                    except Exception as err:
+                        _LOGGER.debug("Error while disconnecting %s: %s", self.mac, err)
+                    finally:
+                        self._client = None
+                        self._connected = False
+                        self._ble_device = None
             try:
                 from bleak_retry_connector import close_stale_connections_by_address
                 await close_stale_connections_by_address(self.mac)

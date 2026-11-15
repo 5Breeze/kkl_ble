@@ -301,7 +301,7 @@ class FrameReassembler:
             )
             return None
 
-        if self.mode == 2:
+        if frame[:2] == HEADER_MODE2 and self.mode == 2:
             try:
                 return decrypt_rx_payload(self.mac, payload, self.key_seed)
             except Exception as err:

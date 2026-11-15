@@ -7,7 +7,7 @@ from typing import Any
 
 from ..const import PowerOnState, SocketClearType
 from .crc import parse_mac_from_local_name
-from .framing import create_long_frame
+from .framing import create_long_frame, encrypt_payload_v2
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +19,14 @@ CMD_SET_CFG_METER: int = 0x04  # Set price and power threshold
 CMD_SET_POWER_LIMIT: int = 0x05  # Set overload protection limit
 CMD_SET_POWER_ON_STATUS: int = 0x06  # Set power-on default state
 CMD_SET_INCHING: int = 0x07  # Set inching timer
+
+
+def _wrap_payload(mac: str, payload: bytes | bytearray, mode: int) -> bytes:
+    """Wrap payload with Mode 2 AES encryption if mode is 2, else return raw payload bytes."""
+    p = bytes(payload)
+    if mode == 2:
+        return encrypt_payload_v2(mac, p)
+    return p
 
 
 @dataclass
@@ -48,13 +56,22 @@ def build_get_socket_data_cmd(mac: str, mode: int = 1) -> bytes:
     Uses the exact 3-byte payload [0xd3, 0xdb, 0xd3] recognized by KKL socket firmware.
     """
     payload = bytes([0xd3, 0xdb, 0xd3])
-    return create_long_frame(mac, payload, mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, payload, mode), mode=mode)
+
+
+def build_get_socket_data_cmd_v5(mac: str, mode: int = 1) -> bytes:
+    """Build BLE frame to query real-time electrical data for YM-S1-BES V5 (E429).
+
+    Uses the exact 3-byte payload [0xab, 0xa3, 0xab] recognized by V5 socket firmware.
+    """
+    payload = bytes([0xab, 0xa3, 0xab])
+    return create_long_frame(mac, _wrap_payload(mac, payload, mode), mode=mode)
 
 
 def build_set_onoff_cmd(mac: str, is_on: bool, mode: int = 1) -> bytes:
     """Build BLE frame to switch relay ON or OFF (set_dev_onoff)."""
     payload = bytes([CMD_SET_ONOFF, 0x01 if is_on else 0x00])
-    return create_long_frame(mac, payload, mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, payload, mode), mode=mode)
 
 
 def build_clear_zero_cmd(mac: str, clear_type: SocketClearType, mode: int = 1) -> bytes:
@@ -74,7 +91,7 @@ def build_clear_zero_cmd(mac: str, clear_type: SocketClearType, mode: int = 1) -
     }
     cmd_code = code_map.get(clear_type, 0x00)
     payload = bytes([CMD_CLEAR_ZERO, cmd_code])
-    return create_long_frame(mac, payload, mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, payload, mode), mode=mode)
 
 
 def build_set_cfg_meter_cmd(
@@ -94,7 +111,7 @@ def build_set_cfg_meter_cmd(
     payload.append(price_cents & 0xFF)
     payload.append((power_threshold >> 8) & 0xFF)
     payload.append(power_threshold & 0xFF)
-    return create_long_frame(mac, bytes(payload), mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, bytes(payload), mode), mode=mode)
 
 
 def build_set_power_limit_cmd(
@@ -109,7 +126,7 @@ def build_set_power_limit_cmd(
     payload.append(upper_limit & 0xFF)
     payload.append((lower_limit >> 8) & 0xFF)
     payload.append(lower_limit & 0xFF)
-    return create_long_frame(mac, bytes(payload), mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, bytes(payload), mode), mode=mode)
 
 
 def build_set_power_on_status_cmd(
@@ -127,7 +144,7 @@ def build_set_power_on_status_cmd(
         PowerOnState.RESTORE: 0x02,
     }
     payload = bytes([CMD_SET_POWER_ON_STATUS, status_map.get(status, 0x02)])
-    return create_long_frame(mac, payload, mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, payload, mode), mode=mode)
 
 
 def build_set_inching_cmd(
@@ -140,7 +157,7 @@ def build_set_inching_cmd(
     payload = bytearray([CMD_SET_INCHING, 0x01 if enable else 0x00])
     payload.append((duration_seconds >> 8) & 0xFF)
     payload.append(duration_seconds & 0xFF)
-    return create_long_frame(mac, bytes(payload), mode=mode)
+    return create_long_frame(mac, _wrap_payload(mac, bytes(payload), mode), mode=mode)
 
 
 def parse_socket_data_payload(
@@ -155,7 +172,7 @@ def parse_socket_data_payload(
     try:
         length = len(payload)
 
-        # 1. KKL V4 32-byte response format (masked with socket XOR key in payload[2])
+        # 1. KKL V4/V5 32-byte response format (masked with socket XOR key in payload[2])
         if length >= 28:
             mask = payload[2]
             unmasked = bytes([b ^ mask for b in payload])
@@ -192,10 +209,19 @@ def parse_socket_data_payload(
                 if raw_price > 0:
                     data.unit_price = round(raw_price / 100.0, 2)
 
-            # [24..27]: Cumulative Energy (use_value, 4 bytes big-endian, in 0.001 kWh / Wh)
-            if length >= 28:
-                raw_e = (unmasked[24] << 24) | (unmasked[25] << 16) | (unmasked[26] << 8) | unmasked[27]
-                data.energy = round(raw_e / 1000.0, 3)
+            # Cumulative Energy (use_value, in 0.01 kWh at [3..6], or 0.001 kWh at [24..27])
+            raw_e3 = (unmasked[3] << 24) | (unmasked[4] << 16) | (unmasked[5] << 8) | unmasked[6]
+            raw_e24 = (
+                (unmasked[24] << 24) | (unmasked[25] << 16) | (unmasked[26] << 8) | unmasked[27]
+                if length >= 28
+                else 0
+            )
+            if raw_e3 > 0:
+                data.energy = round(raw_e3 / 100.0, 3)
+            elif raw_e24 > 0:
+                data.energy = round(raw_e24 / 1000.0, 3)
+            else:
+                data.energy = 0.0
 
             data.cost = round(data.energy * data.unit_price, 2)
             data.co2_emission = round(data.energy * 0.785, 3)
