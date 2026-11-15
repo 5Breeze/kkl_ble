@@ -64,12 +64,55 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
         # Register device update listener to notify HA entities
         self.device.register_callback(self._on_device_updated)
 
+        # Restore persisted working frame from config_entry data/options to avoid probing on startup
+        if self.config_entry:
+            entry_data = getattr(self.config_entry, "data", {}) or {}
+            entry_opts = getattr(self.config_entry, "options", {}) or {}
+            stored_hex = entry_data.get("working_frame") or entry_opts.get("working_frame")
+            if stored_hex and isinstance(stored_hex, str):
+                try:
+                    self._cached_working_frame = bytes.fromhex(stored_hex)
+                    if hasattr(self.device, "_active_poll_cmd"):
+                        self.device._active_poll_cmd = self._cached_working_frame
+                    _LOGGER.debug(
+                        "Restored persisted working frame for %s: %s",
+                        self.mac,
+                        stored_hex,
+                    )
+                except Exception as err:
+                    _LOGGER.debug("Failed to restore working frame for %s: %s", self.mac, err)
+
         super().__init__(
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{self.mac}",
             update_interval=timedelta(seconds=scan_interval_sec),
         )
+
+    def _async_persist_working_frame(self, frame: bytes) -> None:
+        """Persist successful working frame into config_entry data to survive HA reboots."""
+        if not self.config_entry or not frame:
+            return
+        entry_data = getattr(self.config_entry, "data", None)
+        current_stored = entry_data.get("working_frame") if entry_data else None
+        frame_hex = frame.hex()
+        if current_stored == frame_hex:
+            return
+        try:
+            new_data = dict(self.config_entry.data)
+            new_data["working_frame"] = frame_hex
+            self.hass.config_entries.async_update_entry(self.config_entry, data=new_data)
+            _LOGGER.debug(
+                "Persisted working frame %s into config entry for %s",
+                frame_hex,
+                self.mac,
+            )
+        except Exception as err:
+            _LOGGER.debug(
+                "Failed to persist working frame into config entry for %s: %s",
+                self.mac,
+                err,
+            )
 
     def set_token(self, token: str | None) -> None:
         """Update cloud token dynamically."""
@@ -542,12 +585,31 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
 
         response = None
         for frame in candidate_frames:
-            timeout = 3.5 if frame == self._cached_working_frame else 3.0
-            response = await self.async_send_command(frame, wait_response=True, timeout=timeout)
+            is_cached = frame == self._cached_working_frame
+            # Dual-tier timeout:
+            # - Cached working frame: 3.5s timeout for network jitter and BLE ARQ retries.
+            # - Unverified probe frame: 2 attempts with 1.5s timeout to survive single-packet RF drops.
+            attempts = 1 if is_cached else 2
+            timeout = 3.5 if is_cached else 1.5
+
+            for attempt in range(attempts):
+                response = await self.async_send_command(frame, wait_response=True, timeout=timeout)
+                if response is not None:
+                    break
+                if not is_cached and attempt < attempts - 1:
+                    _LOGGER.debug(
+                        "Probe attempt %d for %s timed out (%s), retrying before advancing...",
+                        attempt + 1,
+                        self.mac,
+                        frame.hex(),
+                    )
+                    await asyncio.sleep(0.05)
+
             if response is not None:
                 self._cached_working_frame = frame
                 if hasattr(self.device, "_active_poll_cmd"):
                     self.device._active_poll_cmd = frame
+                self._async_persist_working_frame(frame)
                 _LOGGER.info(
                     "Successfully received live BLE response for %s with frame %s (protocol locked)",
                     self.mac,
@@ -599,6 +661,17 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 max_misses,
             )
             return self.device
+
+        # If failures exceed 3 * max_misses, clear cached frame to allow re-negotiation
+        if self._failed_poll_count >= max_misses * 3:
+            _LOGGER.warning(
+                "Extended poll failures for %s (%d misses); clearing working frame cache to allow re-negotiation",
+                self.mac,
+                self._failed_poll_count,
+            )
+            self._cached_working_frame = None
+            if hasattr(self.device, "_active_poll_cmd"):
+                self.device._active_poll_cmd = None
 
         # If BLE communication failed consecutively beyond tolerance, disconnect to clear proxy state
         await self.async_disconnect()
