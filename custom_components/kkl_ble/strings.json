@@ -1,0 +1,169 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select KKL BLE Device",
+        "description": "Choose a discovered KKL BLE device or choose manual input.",
+        "data": {
+          "mac": "Device"
+        }
+      },
+      "confirm": {
+        "title": "Configure KKL BLE Device",
+        "description": "Configure parameters for {name} (Metering sockets operate 100% locally; only polling interval is required):",
+        "sections": {
+          "optional_settings": {
+            "name": "Optional Settings (Ignore for Local BLE)",
+            "description": "These fields are not required for local BLE operation and can be left empty.",
+            "data": {
+              "sn": "Device Serial Number (SN)",
+              "token": "WeChat Miniprogram Token",
+              "pin": "PIN Code"
+            },
+            "data_description": {
+              "sn": "Optional (e.g. KK00264IE429), used for display in HA device info; leave empty to identify by MAC",
+              "token": "Optional. Leave empty for local BLE; used only for cloud metadata lookup",
+              "pin": "Optional. Not required for metering sockets; leave empty"
+            }
+          }
+        },
+        "data": {
+          "scan_interval": "Data Polling Interval (seconds)",
+          "sn": "Device Serial Number (SN)",
+          "token": "WeChat Miniprogram Token",
+          "pin": "PIN Code"
+        },
+        "data_description": {
+          "scan_interval": "Polling frequency for live power and energy (Default: 30s, Recommended: 10-60s)",
+          "sn": "Optional (e.g. KK00264IE429), used for display in HA device info; leave empty to identify by MAC",
+          "token": "Optional. Leave empty for local BLE; used only for cloud metadata lookup",
+          "pin": "Optional. Not required for metering sockets; leave empty"
+        }
+      },
+      "manual": {
+        "title": "Manually Add Device",
+        "description": "Enter the Bluetooth MAC address of the KKL device.",
+        "data": {
+          "mac": "Bluetooth MAC Address (e.g. 25:12:15:04:C4:B3)",
+          "device_type": "Device Type"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Invalid Bluetooth MAC address format."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "KKL BLE Options",
+        "description": "Adjust device operation parameters:",
+        "sections": {
+          "optional_settings": {
+            "name": "Optional Settings (Ignore for Local BLE)",
+            "description": "These fields are not required for local BLE operation and can be left empty.",
+            "data": {
+              "sn": "Device Serial Number (SN)",
+              "token": "WeChat Miniprogram Token",
+              "pin": "PIN Code"
+            },
+            "data_description": {
+              "sn": "Optional (e.g. KK00264IE429), used for display in HA device info; leave empty to identify by MAC",
+              "token": "Optional. Leave empty for local BLE; used only for cloud metadata lookup",
+              "pin": "Optional. Not required for metering sockets; leave empty"
+            }
+          }
+        },
+        "data": {
+          "scan_interval": "Data Polling Interval (seconds)",
+          "sn": "Device Serial Number (SN)",
+          "token": "WeChat Miniprogram Token",
+          "pin": "PIN Code"
+        },
+        "data_description": {
+          "scan_interval": "Polling frequency for live power and energy (Default: 30s, Recommended: 10-60s)",
+          "sn": "Optional (e.g. KK00264IE429), used for display in HA device info; leave empty to identify by MAC",
+          "token": "Optional. Leave empty for local BLE; used only for cloud metadata lookup",
+          "pin": "Optional. Not required for metering sockets; leave empty"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "voltage": {
+        "name": "Voltage"
+      },
+      "current": {
+        "name": "Current"
+      },
+      "power": {
+        "name": "Power"
+      },
+      "power_factor": {
+        "name": "Power factor"
+      },
+      "energy": {
+        "name": "Energy"
+      },
+      "cost": {
+        "name": "Cost"
+      },
+      "duration": {
+        "name": "Duration"
+      },
+      "co2_emission": {
+        "name": "Carbon emission"
+      },
+      "rssi": {
+        "name": "Signal strength"
+      }
+    },
+    "switch": {
+      "outlet": {
+        "name": "Socket"
+      }
+    },
+    "button": {
+      "sync_data": {
+        "name": "Sync data"
+      },
+      "clear_energy": {
+        "name": "Clear energy"
+      },
+      "clear_time": {
+        "name": "Clear time"
+      },
+      "clear_cost": {
+        "name": "Clear cost"
+      },
+      "clear_all": {
+        "name": "Clear all"
+      }
+    },
+    "number": {
+      "electric_price": {
+        "name": "Electricity price"
+      },
+      "power_limit": {
+        "name": "Power limit"
+      },
+      "inching_time": {
+        "name": "Inching duration"
+      }
+    },
+    "select": {
+      "power_on_status": {
+        "name": "Power-on default state",
+        "state": {
+          "off": "Always Off",
+          "on": "Always On",
+          "restore": "Restore Previous State"
+        }
+      }
+    }
+  }
+}

@@ -10,7 +10,12 @@ from homeassistant import config_entries
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import FlowResult
+try:
+    from homeassistant.data_entry_flow import FlowResult, section
+except ImportError:
+    from homeassistant.data_entry_flow import FlowResult  # type: ignore[no-redef]
+    section = None  # type: ignore[assignment]
+from homeassistant.helpers import selector
 import homeassistant.helpers.config_validation as cv
 
 from .const import (
@@ -67,31 +72,59 @@ class KKLConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
+            data = dict(user_input)
+            optional = data.pop("optional_settings", None)
+            if isinstance(optional, dict):
+                data.update(optional)
+
             return self.async_create_entry(
                 title=self._name or f"KKL Socket {self._mac[-5:].replace(':', '')}",
                 data={
                     CONF_MAC: self._mac,
-                    CONF_SN: user_input.get(CONF_SN, "").strip(),
-                    CONF_PIN: user_input.get(CONF_PIN, "").strip(),
-                    CONF_TOKEN: user_input.get(CONF_TOKEN, "").strip(),
+                    CONF_SN: data.get(CONF_SN, "").strip(),
+                    CONF_PIN: data.get(CONF_PIN, "").strip(),
+                    CONF_TOKEN: data.get(CONF_TOKEN, "").strip(),
                     CONF_DEVICE_TYPE: KKLDeviceType.SOCKET.value,
-                    CONF_ELECTRIC_PRICE: user_input.get(CONF_ELECTRIC_PRICE, DEFAULT_ELECTRIC_PRICE),
-                    CONF_POWER_LIMIT: user_input.get(CONF_POWER_LIMIT, DEFAULT_POWER_LIMIT),
-                    CONF_SCAN_INTERVAL: user_input.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                    CONF_ELECTRIC_PRICE: data.get(CONF_ELECTRIC_PRICE, DEFAULT_ELECTRIC_PRICE),
+                    CONF_POWER_LIMIT: data.get(CONF_POWER_LIMIT, DEFAULT_POWER_LIMIT),
+                    CONF_SCAN_INTERVAL: data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
                 },
             )
 
-        schema = vol.Schema(
-            {
-                vol.Optional(CONF_TOKEN, default=""): str,
-                vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.Coerce(int),
-                vol.Optional(CONF_SN, default=""): str,
-                vol.Optional(CONF_PIN, default=""): str,
-            }
-        )
+        fields: dict[Any, Any] = {
+            vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=5,
+                    max=3600,
+                    step=1,
+                    unit_of_measurement="s",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+        optional_fields: dict[Any, Any] = {
+            vol.Optional(CONF_SN, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+            vol.Optional(CONF_TOKEN, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+            vol.Optional(CONF_PIN, default=""): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+        }
+
+        if section is not None:
+            fields[vol.Optional("optional_settings")] = section(
+                vol.Schema(optional_fields),
+                {"collapsed": True},
+            )
+        else:
+            fields.update(optional_fields)
+
         return self.async_show_form(
             step_id="confirm",
-            data_schema=schema,
+            data_schema=vol.Schema(fields),
             description_placeholders={"name": self._name or self._mac},
         )
 
@@ -185,9 +218,6 @@ class KKLOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         """Manage configuration options."""
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
         entry = self.config_entry
         options = dict(entry.options) if entry and getattr(entry, "options", None) else {}
         data = dict(entry.data) if entry and getattr(entry, "data", None) else {}
@@ -196,17 +226,51 @@ class KKLOptionsFlowHandler(config_entries.OptionsFlow):
         current_pin = str(options.get(CONF_PIN) or data.get(CONF_PIN) or "")
         current_token = str(options.get(CONF_TOKEN) or data.get(CONF_TOKEN) or "")
         current_interval = int(options.get(CONF_SCAN_INTERVAL) or data.get(CONF_SCAN_INTERVAL) or DEFAULT_SCAN_INTERVAL)
-        current_price = float(options.get(CONF_ELECTRIC_PRICE) or data.get(CONF_ELECTRIC_PRICE) or DEFAULT_ELECTRIC_PRICE)
-        current_limit = int(options.get(CONF_POWER_LIMIT) or data.get(CONF_POWER_LIMIT) or DEFAULT_POWER_LIMIT)
+
+        if user_input is not None:
+            new_data = dict(user_input)
+            optional = new_data.pop("optional_settings", None)
+            if isinstance(optional, dict):
+                new_data.update(optional)
+            else:
+                new_data.setdefault(CONF_SN, current_sn)
+                new_data.setdefault(CONF_TOKEN, current_token)
+                new_data.setdefault(CONF_PIN, current_pin)
+            return self.async_create_entry(title="", data=new_data)
+
+        has_configured_optional = bool(current_sn or current_token or current_pin)
+        fields: dict[Any, Any] = {
+            vol.Optional(CONF_SCAN_INTERVAL, default=current_interval): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=5,
+                    max=3600,
+                    step=1,
+                    unit_of_measurement="s",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+        }
+        optional_fields: dict[Any, Any] = {
+            vol.Optional(CONF_SN, default=current_sn): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+            vol.Optional(CONF_TOKEN, default=current_token): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+            vol.Optional(CONF_PIN, default=current_pin): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
+        }
+
+        if section is not None:
+            fields[vol.Optional("optional_settings")] = section(
+                vol.Schema(optional_fields),
+                {"collapsed": not has_configured_optional},
+            )
+        else:
+            fields.update(optional_fields)
 
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_TOKEN, default=current_token): str,
-                    vol.Optional(CONF_SCAN_INTERVAL, default=current_interval): vol.Coerce(int),
-                    vol.Optional(CONF_SN, default=current_sn): str,
-                    vol.Optional(CONF_PIN, default=current_pin): str,
-                }
-            ),
+            data_schema=vol.Schema(fields),
         )

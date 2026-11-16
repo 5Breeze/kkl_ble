@@ -10,14 +10,34 @@
       },
       "confirm": {
         "title": "設定 KKL 藍牙設備",
-        "description": "為 {name} 設定初始參數。",
+        "description": "為 {name} 設定參數（測電插座為 100% 本地藍牙通訊，通常只需確認間隔時間）：",
+        "sections": {
+          "optional_settings": {
+            "name": "選填項目（純本地控制可直接忽略）",
+            "description": "測電插座為純本地離線運作，以下欄位皆為非必填，留空即可正常使用。",
+            "data": {
+              "sn": "設備序號 (SN)",
+              "token": "微信小程式 Token",
+              "pin": "PIN 碼"
+            },
+            "data_description": {
+              "sn": "選填（例如 KK00264IE429），僅供 HA 裝置卡片顯示官方序號；留空則以 MAC 辨識",
+              "token": "選填。純本地藍牙控制請留空；填入後僅用於向雲端查詢設備備註",
+              "pin": "選填。測電插座無需填寫，留空即可"
+            }
+          }
+        },
         "data": {
-          "sn": "設備序號 (SN，例如 KK0425CFC4B3，選填，有填 Token 會自動識別)",
-          "pin": "PIN 碼 (例如 KXF42C，選填)",
-          "token": "微信小程式 Token / Bearer 憑證（選填，填入後自動續期與雲端輔助）",
-          "electric_price": "電費單價（元/度）",
-          "power_limit": "過載/告警功率限制 (W)",
-          "scan_interval": "數據輪詢間隔（秒）"
+          "scan_interval": "數據輪詢間隔（秒）",
+          "sn": "設備序號 (SN)",
+          "token": "微信小程式 Token",
+          "pin": "PIN 碼"
+        },
+        "data_description": {
+          "scan_interval": "向插座輪詢即時功率與電量的頻率（預設 30 秒，藍牙建議 10~60 秒）",
+          "sn": "選填（例如 KK00264IE429），僅供 HA 裝置卡片顯示官方序號；留空則以 MAC 辨識",
+          "token": "選填。純本地藍牙控制請留空；填入後僅用於向雲端查詢設備備註",
+          "pin": "選填。測電插座無需填寫，留空即可"
         }
       },
       "manual": {
@@ -40,13 +60,34 @@
     "step": {
       "init": {
         "title": "KKL BLE 參數設定",
+        "description": "調整設備運作參數：",
+        "sections": {
+          "optional_settings": {
+            "name": "選填項目（純本地控制可直接忽略）",
+            "description": "測電插座為純本地離線運作，以下欄位皆為非必填，留空即可正常使用。",
+            "data": {
+              "sn": "設備序號 (SN)",
+              "token": "微信小程式 Token",
+              "pin": "PIN 碼"
+            },
+            "data_description": {
+              "sn": "選填（例如 KK00264IE429），僅供 HA 裝置卡片顯示官方序號；留空則以 MAC 辨識",
+              "token": "選填。純本地藍牙控制請留空；填入後僅用於向雲端查詢設備備註",
+              "pin": "選填。測電插座無需填寫，留空即可"
+            }
+          }
+        },
         "data": {
-          "sn": "設備序號 (SN，例如 KK0425CFC4B3)",
-          "pin": "PIN 碼 (例如 KXF42C)",
-          "token": "微信小程式 Token / Bearer 憑證（填入後自動長期續期）",
           "scan_interval": "數據輪詢間隔（秒）",
-          "electric_price": "電費單價（元/度）",
-          "power_limit": "過載/告警功率限制 (W)"
+          "sn": "設備序號 (SN)",
+          "token": "微信小程式 Token",
+          "pin": "PIN 碼"
+        },
+        "data_description": {
+          "scan_interval": "向插座輪詢即時功率與電量的頻率（預設 30 秒，藍牙建議 10~60 秒）",
+          "sn": "選填（例如 KK00264IE429），僅供 HA 裝置卡片顯示官方序號；留空則以 MAC 辨識",
+          "token": "選填。純本地藍牙控制請留空；填入後僅用於向雲端查詢設備備註",
+          "pin": "選填。測電插座無需填寫，留空即可"
         }
       }
     }
