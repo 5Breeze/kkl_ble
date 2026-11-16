@@ -145,12 +145,21 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
             if not device_entry:
                 device_entry = dev_reg.async_get_device(identifiers={(DOMAIN, self.mac)})
             if device_entry:
+                clean_sn = self.device.sn.strip() if self.device.sn else ""
+                sn_val = clean_sn if (clean_sn and clean_sn != self.mac and clean_sn != self.mac.replace(":", "")) else None
                 dev_reg.async_update_device(
                     device_entry.id,
                     model=self.device.model,
                     sw_version=self.device.firmware_version,
-                    serial_number=self.device.sn,
+                    serial_number=sn_val,
                 )
+                # Clean up legacy 'mac' connection if present, ensuring only 'bluetooth' remains
+                if any(c_type == "mac" for c_type, _ in device_entry.connections):
+                    new_conns = {
+                        (c_type, c_id) for c_type, c_id in device_entry.connections if c_type != "mac"
+                    }
+                    new_conns.add((dr.CONNECTION_BLUETOOTH, self.mac))
+                    device_entry.connections = new_conns
                 self._synced_registry_meta = current_meta
         except Exception as err:
             _LOGGER.debug("Could not sync device registry for %s: %s", self.mac, err)
@@ -626,6 +635,15 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
             if len(response) == 18 or response.startswith(b"\xca\xc4"):
                 self.device.firmware_version = "V5"
                 self.device.model = "YM-S1-BE"
+                self.device.protocol_mode = "Raw V5 (明文短幀)"
+                self.device.protocol_attributes = {
+                    "protocol_family": "Raw",
+                    "frame_header": "0xCAC4",
+                    "encryption": "None (明文)",
+                    "model": "YM-S1-BE",
+                    "firmware": "V5",
+                    "payload_length": len(response),
+                }
             elif len(response) >= 28:
                 self.device.model = "YM-S1-BES"
                 if len(response) >= 32 and response[2] != 0:
@@ -635,6 +653,15 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                         self.device.firmware_version = f"V{unmasked_b[30]}"
                 if not self.device.firmware_version or self.device.firmware_version == "unknown":
                     self.device.firmware_version = "V5" if self._cached_working_frame == f_mode1_v5 else "V4"
+                self.device.protocol_mode = f"Mode 1 {self.device.firmware_version} (遮罩長幀)"
+                self.device.protocol_attributes = {
+                    "protocol_family": "Mode 1",
+                    "frame_header": "0xECED",
+                    "encryption": "XOR Mask + CRC16",
+                    "model": "YM-S1-BES",
+                    "firmware": self.device.firmware_version,
+                    "payload_length": len(response),
+                }
 
             self._async_sync_device_registry()
 

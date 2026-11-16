@@ -120,6 +120,9 @@
       },
       "rssi": {
         "name": "信号强度"
+      },
+      "protocol_mode": {
+        "name": "解码模式"
       }
     },
     "switch": {

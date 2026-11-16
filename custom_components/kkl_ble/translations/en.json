@@ -120,6 +120,9 @@
       },
       "rssi": {
         "name": "Signal strength"
+      },
+      "protocol_mode": {
+        "name": "Decoding Mode"
       }
     },
     "switch": {

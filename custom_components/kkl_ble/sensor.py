@@ -120,6 +120,13 @@ SOCKET_SENSOR_DESCRIPTIONS: tuple[KKLSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda dev: dev.rssi,
     ),
+    KKLSensorEntityDescription(
+        key="protocol_mode",
+        translation_key="protocol_mode",
+        icon="mdi:swap-horizontal-bold",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda dev: getattr(dev, "protocol_mode", None),
+    ),
 )
 
 
@@ -161,9 +168,16 @@ class KKLSensorEntity(CoordinatorEntity[KKLDataUpdateCoordinator], SensorEntity)
         return self.entity_description.value_fn(self.coordinator.device)
 
     @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return extra attributes for diagnostic sensors."""
+        if self.entity_description.key == "protocol_mode":
+            return getattr(self.coordinator.device, "protocol_attributes", None)
+        return None
+
+    @property
     def available(self) -> bool:
         """Return if entity is available."""
-        # RSSI can be available from Bluetooth advertisements even when offline
-        if self.entity_description.key == "rssi":
-            return self.coordinator.device.rssi is not None
+        # RSSI and protocol_mode remain available even during temporary poll misses
+        if self.entity_description.key in ("rssi", "protocol_mode"):
+            return True
         return self.coordinator.device.available

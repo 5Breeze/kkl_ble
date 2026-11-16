@@ -44,6 +44,8 @@ class KKLDeviceBase(ABC):
         self.name = name or f"KKL {device_type.value.capitalize()} ({self.mac[-5:].replace(':', '')})"
         self.model = f"KKL-{device_type.value.upper()}"
         self.firmware_version = "1.0.0"
+        self.protocol_mode: str = "協商中 (Probing)"
+        self.protocol_attributes: dict[str, Any] = {}
         self.rssi: int | None = None
         self.available: bool = False
 
@@ -92,12 +94,15 @@ class KKLDeviceBase(ABC):
     @property
     def device_info(self) -> DeviceInfo:
         """Return Home Assistant DeviceInfo for device registry."""
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={(DOMAIN, self.mac)},
             connections={(CONNECTION_BLUETOOTH, self.mac)},
             name=self.name,
             manufacturer="KKL / Yunmu",
             model=self.model,
             sw_version=self.firmware_version,
-            serial_number=self.sn or self.mac,
         )
+        clean_sn = self.sn.strip() if self.sn else ""
+        if clean_sn and clean_sn != self.mac and clean_sn != self.mac.replace(":", ""):
+            info["serial_number"] = clean_sn
+        return info
