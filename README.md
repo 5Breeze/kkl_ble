@@ -7,9 +7,16 @@
 
 [English](README.md) | [繁體中文](README_zh.md)
 
+<img src="https://github.com/wescom-code/kkl_ble/blob/ddb1cec69266962329cc6cd905189f0629956760/custom_components/kkl_ble/brand/icon.png" style="height:128px;" />
+
 Home Assistant custom integration for **KKL / Yunmu (控控樂)** Bluetooth Smart Power Metering Sockets (**YM-S1-BE**, **YM-S1-BES**).
 
 Operates **100% locally and offline via BLE (Bluetooth Low Energy)** with zero cloud dependency, no WeChat miniprogram token requirement, sub-second polling speed, and full support for ESPHome Bluetooth Proxies.
+
+<p>
+  <img src="https://github.com/user-attachments/assets/5ea5bb62-86cb-404d-b385-c478491172bf" height="128" />
+  <img src="https://github.com/user-attachments/assets/fa6d363f-46fa-4748-aaee-d99829de7104" height="128" />
+</p>
 
 ---
 
@@ -42,6 +49,10 @@ Operates **100% locally and offline via BLE (Bluetooth Low Energy)** with zero c
   * Native Home Assistant `NumberSelector` for polling interval (seconds).
   * Advanced/optional fields (SN, Token, PIN) organized in a native collapsible section, default-collapsed for clean zero-cloud setup.
   * Native `Bluetooth:` device registry connection linking directly to the Home Assistant Bluetooth Advertisement Monitor.
+
+<div>
+  <img src="https://github.com/user-attachments/assets/ffbb48fc-a79c-43e0-9094-cb486b2497f5" alt="HA Screenshot 1" height="720" />
+</div>
 
 ---
 
