@@ -149,7 +149,7 @@ Click **Configure** on the KKL BLE integration card at any time to adjust the po
 | **Electricity Price** | `number` | Config | Unit price per kWh for cost calculation |
 | **Power Limit** | `number` | Config | Overload threshold (W) |
 | **Inching Time** | `number` | Config | Auto-shutoff timer after being switched on |
-| **Sync Data** | `button` | Diagnostic | Trigger an immediate manual BLE poll |
+| **Sync Data** | `button` | Diagnostic (Disabled) | Trigger an immediate manual BLE poll (disabled by default) |
 | **Clear Energy** | `button` | Diagnostic | Reset accumulated energy counter to 0 |
 | **Clear Time** | `button` | Diagnostic | Reset accumulated timer counter to 0 |
 | **Clear Cost** | `button` | Diagnostic | Reset accumulated cost counter to 0 |

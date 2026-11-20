@@ -36,6 +36,8 @@ BUTTON_DESCRIPTIONS: tuple[KKLButtonEntityDescription, ...] = (
         key="sync_data",
         translation_key="sync_data",
         device_class=ButtonDeviceClass.UPDATE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         press_action=lambda coord: coord.async_request_refresh(),
     ),
     KKLButtonEntityDescription(
@@ -82,6 +84,28 @@ async def async_setup_entry(
     coordinator: KKLDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
 
     if isinstance(coordinator.device, KKLBLEMeterSocket):
+        # One-time migration for existing setups: transition sync_data to disabled_by default
+        migrated_flag = f"_migrated_sync_data_{entry.entry_id}"
+        if not entry.data.get(migrated_flag):
+            try:
+                from homeassistant.helpers import entity_registry as er
+                ent_reg = er.async_get(hass)
+                sync_unique_id = f"{coordinator.mac}_sync_data"
+                if entity_id := ent_reg.async_get_entity_id("button", DOMAIN, sync_unique_id):
+                    reg_entry = ent_reg.async_get(entity_id)
+                    if reg_entry and reg_entry.disabled_by is None:
+                        ent_reg.async_update_entity(
+                            entity_id,
+                            disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+                            entity_category=EntityCategory.DIAGNOSTIC,
+                        )
+                hass.config_entries.async_update_entry(
+                    entry,
+                    data={**entry.data, migrated_flag: True},
+                )
+            except Exception as err:
+                _LOGGER.debug("Could not migrate sync_data button: %s", err)
+
         entities = [
             KKLBLEButtonEntity(coordinator, description)
             for description in BUTTON_DESCRIPTIONS
