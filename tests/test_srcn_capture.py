@@ -43,6 +43,37 @@ class SrcnCaptureTests(unittest.TestCase):
         self.assertEqual(reading.energy, 0.04)
         self.assertEqual(reading.duration, 65 * 60)
 
+    def test_duplicate_notifications_and_next_poll_recover(self):
+        parser = framing.FrameReassembler(MAC)
+        replies = []
+        for chunk in CHUNKS + CHUNKS:
+            for _ in range(2):
+                payload = parser.push_chunk(chunk)
+                if payload is not None:
+                    replies.append(payload)
+        self.assertEqual(len(replies), 2)
+        for payload in replies:
+            self.assertEqual(commands.parse_socket_data_payload(payload).power, 85.6)
+
+    def test_header_can_span_notifications(self):
+        parser = framing.FrameReassembler(MAC)
+        replies = []
+        for byte in b"".join(CHUNKS):
+            payload = parser.push_chunk(bytes([byte]))
+            if payload is not None:
+                replies.append(payload)
+        self.assertEqual(len(replies), 1)
+        self.assertEqual(commands.parse_socket_data_payload(replies[0]).voltage, 236.5)
+
+    def test_corrupt_frame_then_valid_frame_recovers(self):
+        parser = framing.FrameReassembler(MAC)
+        bad = bytearray(b"".join(CHUNKS))
+        bad[-1] ^= 1
+        self.assertIsNone(parser.push_chunk(bad))
+        payload = parser.push_chunk(b"".join(CHUNKS))
+        self.assertIsNotNone(payload)
+        self.assertEqual(commands.parse_socket_data_payload(payload).current, 0.428)
+
     def test_corrupt_crc_is_rejected(self):
         wire = bytearray(b''.join(CHUNKS))
         wire[-1] ^= 1

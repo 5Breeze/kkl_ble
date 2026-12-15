@@ -249,37 +249,31 @@ class FrameReassembler:
             # Single-chunk V5 raw telemetry format (e.g. 04A5)
             return raw_b
 
-        # Un-XOR the chunk
-        unmasked = bytearray(b ^ self.xor_mask for b in chunk)
-
-        if len(self._buffer) == 0:
-            # Check frame header (2 bytes)
-            if len(unmasked) < 4:
+        # Treat notifications as a byte stream. Duplicate callbacks can deliver
+        # first/first/last/last; dropping the whole buffer on a bad CRC loses
+        # the second valid header and makes every subsequent query time out.
+        self._buffer.extend(b ^ self.xor_mask for b in chunk)
+        while len(self._buffer) >= 2:
+            if bytes(self._buffer[:2]) not in KNOWN_HEADERS:
+                del self._buffer[0]
+                continue
+            if len(self._buffer) < 4:
                 return None
-            header_cand = bytes(unmasked[:2])
-            if header_cand not in KNOWN_HEADERS:
-                _LOGGER.debug(
-                    "Header mismatch for %s: got [%02X, %02X], expected one of %s",
-                    self.mac,
-                    unmasked[0],
-                    unmasked[1],
-                    [h.hex() for h in KNOWN_HEADERS],
-                )
+            payload_len = int.from_bytes(self._buffer[2:4], "big")
+            # Meter replies are small; bound bogus lengths after lost bytes.
+            if payload_len > 4096:
+                del self._buffer[0]
+                continue
+            total_required = payload_len + 6
+            if len(self._buffer) < total_required:
                 return None
-
-            self._current_header = header_cand
-            self._expected_payload_len = (unmasked[2] << 8) | unmasked[3]
-
-        self._buffer.extend(unmasked)
-
-        if self._expected_payload_len is not None:
-            # Total frame length = 2 (header) + 2 (len) + payload_len + 2 (crc) = payload_len + 6
-            total_required = self._expected_payload_len + 6
-            if len(self._buffer) >= total_required:
-                full_frame = bytes(self._buffer[:total_required])
-                self.reset()
-                return self._validate_and_extract_payload(full_frame)
-
+            full_frame = bytes(self._buffer[:total_required])
+            payload = self._validate_and_extract_payload(full_frame)
+            if payload is not None:
+                del self._buffer[:total_required]
+                return payload
+            # Search again rather than throwing away a nested valid header.
+            del self._buffer[0]
         return None
 
     def _validate_and_extract_payload(self, frame: bytes) -> bytes | None:

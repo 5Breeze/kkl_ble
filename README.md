@@ -219,3 +219,21 @@ Standalone protocol regression checks (requires `cryptography`):
 ```sh
 python -m unittest discover -s tests -v
 ```
+
+### Follow-up: duplicated notification recovery
+
+A later HA session showed every 20-byte and 18-byte BLE notification twice.
+The old reassembler combined the first fragment with its duplicate, failed CRC,
+discarded the whole buffer, then rejected both trailing fragments. This caused
+query timeouts despite successful BLE connections and incoming responses.
+
+The reassembler now preserves the byte stream, searches for the next header
+after a CRC failure, and retains a partial header across callbacks. Regression
+tests cover repeated first/last fragments over consecutive polls, byte-wise
+fragmentation, and recovery after a corrupt frame. Initial successful polling
+alone does not establish long-term connection stability.
+
+A replay of the latest 100 notification chunks from the failure recovered 0 valid
+replies with the original reassembler and 25 with the patch; all recovered
+replies passed both outer CRC and inner checksum validation. The stream recovery
+patch still needs installation and sustained validation on the HA host.
