@@ -318,7 +318,7 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                 await self._client.start_notify(
                     rx_uuid, self._on_notification_received
                 )
-                # Brief delay after subscription before sending commands (matches miniprogram J(200))
+                # Allow the meter to initialize notifications before the first query.
                 await asyncio.sleep(1.0)
                 self._connected = True
                 self._failed_poll_count = 0
