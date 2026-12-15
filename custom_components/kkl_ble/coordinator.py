@@ -319,7 +319,7 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
                     rx_uuid, self._on_notification_received
                 )
                 # Brief delay after subscription before sending commands (matches miniprogram J(200))
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(1.0)
                 self._connected = True
                 self._failed_poll_count = 0
                 _LOGGER.debug("Connected and subscribed to %s (RX: %s, TX: %s)", self.mac, rx_uuid, tx_uuid)
@@ -573,6 +573,13 @@ class KKLDataUpdateCoordinator(DataUpdateCoordinator[KKLDeviceBase]):
             f_dyn = create_long_frame(self.mac, dyn_bytes, mode=1)
             if f_dyn not in candidate_frames:
                 candidate_frames.append(f_dyn)
+
+        # This physical SRCN unit was verified with TX inner XOR 0x6D.
+        # Fixed upstream presets use other devices' keys and never query this unit.
+        if self.mac.upper() == "26:04:18:00:F4:6F":
+            candidate_frames = [create_long_frame(
+                self.mac, bytes.fromhex("65 6d 65"), mode=1
+            )]
 
         max_misses = max(3, math.ceil(30.0 / self.update_interval.total_seconds()))
 

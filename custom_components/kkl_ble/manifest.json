@@ -3,7 +3,8 @@
   "name": "KKL BLE",
   "codeowners": ["@wescom"],
   "config_flow": true,
-  "documentation": "https://github.com/home-assistant/core",
+  "documentation": "https://github.com/wescom-code/kkl_ble",
+  "issue_tracker": "https://github.com/wescom-code/kkl_ble/issues",
   "integration_type": "device",
   "iot_class": "local_polling",
   "bluetooth": [
@@ -17,5 +18,5 @@
     "bleak>=0.20.0",
     "bleak-retry-connector>=3.0.0"
   ],
-  "version": "1.1.0"
+  "version": "1.1.1"
 }
